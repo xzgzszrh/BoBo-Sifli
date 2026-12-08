@@ -62,4 +62,4 @@ $env:BOBO_ICON_PYTHON = (Resolve-Path ../icon-env/Scripts/python.exe).Path
 
 ## 贡献、许可与致谢
 
-[贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [本仓许可证](LICENSE) · [第三方组件和分发条件](NOTICE.md)。感谢思澈、RT-Thread、FreeInk SDK 及各组件贡献者。共享阅读器源自 [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)，相应版权和许可声明予以保留。厂商 Wi-Fi 固件、面板波形和静态链接的第三方库应按实际发行物核对，不能把整机镜像按本仓 MIT 许可一概分发。
+[贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [本仓许可证](LICENSE) · [第三方组件和分发条件](NOTICE.md)。感谢思澈、RT-Thread、FreeInk SDK 及各组件贡献者。共享阅读器源自 [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)，相应版权和许可声明予以保留。厂商 Wi-Fi 固件、面板波形和静态链接的第三方库应按实际发行物核对，不能把整机镜像按本仓 MPL-2.0 许可一概分发。
