@@ -1,0 +1,18 @@
+{
+  "id": "ink-2048",
+  "name": "合成2048",
+  "name_en": "Ink 2048",
+  "version": "1.0.0",
+  "api": 7,
+  "runtime": "lua",
+  "entry": "main.lua",
+  "category": "fun",
+  "developer": "BoBoOS",
+  "description": "移动方块，合并相同数字，在一张静止的棋盘上凑出 2048。",
+  "features": [
+    "离线使用",
+    "按键与触摸",
+    "本地恢复进度"
+  ],
+  "changelog": "首个 API 7 开发版本。"
+}

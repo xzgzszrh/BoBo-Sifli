@@ -1,0 +1,269 @@
+# SF-M6: BoBo itself on the SF32LB57 - the activity framework, Home, settings and the rest of BoBo's shared
+# sources from the pinned bobo-firmware snapshot (BOBO_PINNED_SOURCE, exported by the public build driver),
+# built with one flag set (BoBo's platformio [base]/[s31] defines that apply off ESP32) on bobo-sifli's
+# backends (hal/sifli/bobo_backend) and shims (shim/m6: Arduino/ESP-IDF names the shared code still uses;
+# shim/arduino: String/Print/Stream; shim/port: prelude, BoardConfig; shim/ui).
+#
+#   libbobo_app.a       the shared sources of app/sources.txt (what compiles on SiFli today). An archive, so
+#                       only what BoBo's screens actually reach is linked.
+#   libbobo_unported.a  generated stubs for what the linked code needs but that does not compile on SiFli
+#                       yet (network, audio, ...): tools/m6_stubs.py from the previous link's undefined
+#                       references, each stub logs its name once when called (app/unported_sifli.cpp).
+#   objects             the SiFli entry (app/*.cpp: bobo_app_sifli.cpp = what src/main.cpp's setup()/loop()
+#                       are on ESP32), SiFli's HalDisplay, the dev screens (ui/) and the SF-M4/M5 shims.
+import os
+import re
+from building import *
+
+cwd = GetCurrentDir()
+repo = os.path.abspath(os.path.join(cwd, '..'))
+S = os.environ['BOBO_PINNED_SOURCE']
+SNAP = os.path.basename(S)
+FS = os.path.join(S, 'freeink-sdk', 'libs')
+FONT = os.path.join(FS, 'font', 'FreeInkFont')
+gen = os.path.join(repo, 'project-ab', 'gen', 'i18n-' + SNAP)  # = ui/SConscript
+objroot = os.path.join(repo, 'project-ab', 'build_sf32lb57-epd-gyd7n6_hcpu', 'bobo_app')
+
+if not GetDepend(['BOBO_AB_LAYOUT']):
+    objs = []
+    Return('objs')
+
+# The defines of BoBo's [base] + [s31] + [env:metalio_eink4plus] that apply off ESP32 (platformio.ini), the
+# board capabilities (BoardConfig.h shim), ArduinoJson's Arduino types (shim/arduino).
+with open(os.path.join(S, 'src', 'BoBoVersion.h'), encoding='utf-8') as _header:
+    versions = re.findall(r'^#define BOBO_FIRMWARE_VERSION "([0-9]+\.[0-9]+\.[0-9]+)"[ \t]*$', _header.read(), re.M)
+if len(versions) != 1:
+    raise ValueError('Expected one numeric BOBO_FIRMWARE_VERSION in the pinned shared source')
+
+APP_DEFS = ['ENABLE_CHINESE_VERSION=1', 'DESTRUCTOR_CLOSES_FILE=1', 'XML_GE=0', 'XML_CONTEXT_BYTES=1024',
+            'USE_UTF8_LONG_NAMES=1', 'PNG_MAX_BUFFERED_PIXELS=16416', 'FREEINK_FONT_ENABLE_AUTOHINT=1',
+            'FREEINK_DEVICE_METALIO_EINK4PLUS=1', 'BOARD_HAS_PSRAM=1', ('CROSSPOINT_VERSION', '\\"%s-sifli\\"' % versions[0]),
+            'ENABLE_SERIAL_LOG', 'LOG_LEVEL=2', 'BOBO_PLATFORM_SIFLI=1', 'FREEINK_CAP_TOUCH=1',
+            'FREEINK_CAP_FRONTLIGHT=1', 'FREEINK_CAP_WARMLIGHT=1', 'FREEINK_CAP_HAPTIC=0', 'FREEINK_CAP_USB_MSC=1',
+            'ARDUINOJSON_ENABLE_ARDUINO_STRING=1', 'ARDUINOJSON_ENABLE_ARDUINO_STREAM=1',
+            'ARDUINOJSON_ENABLE_ARDUINO_PRINT=1', 'ARDUINOJSON_ENABLE_PROGMEM=0',
+            # SF-INT (feature/port 0f5496ef, SF-PWR P2/P6): ActivityManager::lockKeepingStack / wakeFromLock /
+            # lockedKeepingStack are compiled only where the lock keeps RAM - the SiFli T2 lock (app/power_sifli.cpp).
+            'BOBO_LOCK_KEEPS_RAM=1',
+            # Enable the shared device-side account API on the SiFli board.
+            'BOBO_SIFLI_CLOUD_DEVICE_API=1', 'BOBO_REQUIRE_CLOUD_CONFIG=1',
+            # SF-GAPS: BoBo's [base] FREEINK_NET_WOLFSSL + [s31] FREEINK_NET_MBEDTLS, as on the 4.7": they select
+            # WeRead's transport (WeReadHttpClient.h/.cpp: freeink::SecureClient with per-host pinned roots + its own
+            # HTTP/1.1) - SiFli's SecureClient is SF-NET's, on mbedTLS (app/net/tls_sifli.cpp). Nothing else compiled
+            # on SiFli reads them (TlsMemory.cpp's wolfSSL-only part needs WOLFSSL && !MBEDTLS).
+            'FREEINK_NET_WOLFSSL=1', 'FREEINK_NET_MBEDTLS=1']
+# E-B (feature/port c73f4c01): SiFli's HalDisplay defines supportsInk4()/displayInk4() once the snapshot's portable
+# HalDisplay.h declares them (hal_display_sifli.cpp; the core is there either way).
+with open(os.path.join(S, 'lib', 'hal', 'HalDisplay.h'), encoding='utf-8') as _f:
+    if 'supportsInk4' in _f.read():
+        APP_DEFS.append('BOBO_HAL_HAS_INK4=1')
+        # SF-DISP: the reader's one-pass 16-level page (feature/port d1c8c509, in the snapshot since c15b013c) is
+        # compiled in; it runs only while HalDisplay::supportsInk4() says so (bobo_disp ink4 0|1, default in
+        # hal_display_sifli.cpp).
+        APP_DEFS.append('BOBO_DISPLAY_INK4=1')
+
+FREEINK_SKIP = {'hardware', 'display', 'network'}  # ESP32 drivers: never on a SiFli include path
+# SF-NET: SecureNet (SecureClient.h / SecureHttpClient.h / ResumableFetch.h, header-only HTTP) runs on SiFli's TLS
+# client (app/net/tls_sifli.cpp); its src/ (wolfSSL / esp-tls) is not built.
+FREEINK_KEEP = {'MemoryManager', 'GrayscaleCapabilities', 'JsonSax', 'Icons', 'SecureNet'}
+
+
+def snap_dirs():
+    dirs = [os.path.join(S, 'src')]
+    lib = os.path.join(S, 'lib')
+    for d in sorted(os.listdir(lib)):
+        p = os.path.join(lib, d)
+        if not os.path.isdir(p) or d in ('hal', 'bobo-hal', 'Logging', 'BoboLua'):
+            continue
+        dirs.append(p)
+        for sub in ('include', 'src'):
+            if os.path.isdir(os.path.join(p, sub)):
+                dirs.append(os.path.join(p, sub))
+    dirs.append(lib)
+    dirs.append(os.path.join(lib, 'hal'))  # SdPaths.h, HalDisplay.h ...; the ESP32 Hal*.h are shadowed by shim/m6
+    for grp in sorted(os.listdir(FS)):
+        for l in sorted(os.listdir(os.path.join(FS, grp))):
+            p = os.path.join(FS, grp, l)
+            if not os.path.isdir(p) or (grp in FREEINK_SKIP and l not in FREEINK_KEEP):
+                continue
+            for sub in ('include', 'src'):
+                if os.path.isdir(os.path.join(p, sub)):
+                    dirs.append(os.path.join(p, sub))
+    dirs += [os.path.join(FS, 'display', 'FreeInkDisplay', 'include'),  # GrayscaleCapabilities.h only
+             os.path.join(FONT, 'third_party', 'freetype', 'include'), os.path.join(FONT, 'third_party', 'stb'),
+             os.path.join(lib, 'miniz', 'third_party'), os.path.join(lib, 'EpdFont', 'builtinFonts')]
+    return dirs
+
+
+shims = [os.path.join(repo, 'shim', d) for d in ('m6', 'arduino', 'port', 'ui', 'gaps')]  # gaps: SF-GAPS
+# Generated files belong to this build only.
+basefont = os.path.join(repo, 'project-ab', 'gen', 'basefont-' + SNAP)
+
+
+# The snapshot's own generator (scripts/embed_base_font.py: render() + check_coverage()) writes the header here when
+# it is missing - not into the read-only snapshot, where the PlatformIO build puts it (lib/hal). Unchanged font and
+# script: the same bytes as before (port-9ee8c877 / cb31aa51 / 632e2566 all give F247EC76...).
+def _embed_base_font():
+    header = os.path.join(basefont, 'BoBoBaseFont.generated.h')
+    if os.path.exists(header):
+        return
+    import importlib.util
+    import pathlib
+    spec = importlib.util.spec_from_file_location('bobo_embed_base_font', os.path.join(S, 'scripts', 'embed_base_font.py'))
+    gen_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen_mod)
+    payload = open(os.path.join(S, gen_mod.FONT), 'rb').read()
+    gen_mod.check_coverage(pathlib.Path(S), payload)
+    os.makedirs(basefont, exist_ok=True)
+    with open(header, 'w', encoding='ascii', newline='\n') as f:
+        f.write(gen_mod.render(payload))
+    print('Embedded base font (%d bytes) -> %s' % (len(payload), header))
+
+
+_embed_base_font()
+
+
+# WeReadPackage.generated.h (the snapshot's scripts/embed_weread_package.py, as the PlatformIO build runs it): the
+# bundled 微信读书 package's app.json / mcp.json for apps/WeReadInstall.cpp. Written next to the base font header.
+def _embed_weread_package():
+    script = os.path.join(S, 'scripts', 'embed_weread_package.py')
+    if not os.path.exists(script):
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('bobo_embed_weread_package', script)
+    gen_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen_mod)
+    gen_mod.generate(S, basefont)
+
+
+_embed_weread_package()
+# public_build.py prepares the header even for an offline build. Never fall back to a
+# host-test default or a stale header from the shared tree in a board build.
+cloud_inc = os.environ['BOBO_CLOUD_CONFIG_DIR']
+if not os.path.isfile(os.path.join(cloud_inc, 'BoboCloudConfig.h')):
+    raise ValueError('missing generated BoboCloudConfig.h; run the public build driver')
+incs = [cloud_inc] + shims + [gen, basefont] + snap_dirs() + [os.path.join(os.environ['BOBO_ARDUINOJSON'], 'src'),
+                                      os.path.join(os.environ['BOBO_PNGDEC'], 'src'),
+                                      os.path.join(repo, 'app'), os.path.join(repo, 'ui'), os.path.join(repo, 'src'),
+                                      # SF-INT: ESP-IDF's http_parser 2.7.0 (BoBoCloud.cpp's media resolve), vendored
+                                      os.path.join(repo, 'third_party', 'http_parser')]
+
+env = GetCurrentEnv().Clone()
+env.Prepend(CPPPATH=incs)
+env.AppendUnique(CPPDEFINES=APP_DEFS)
+prelude = os.path.join(repo, 'shim', 'port', 'sifli_port_prelude.h').replace('\\', '/')
+# CXXFLAGS / CCFLAGS are plain strings in the RT-Thread environment: append strings, not lists.
+env['CXXFLAGS'] = str(env['CXXFLAGS']) + ' -include ' + prelude
+env_c = env.Clone()
+env_c['CCFLAGS'] = str(env_c['CCFLAGS']) + ' -w'  # vendored C (expat, miniz, uzlib, minibidi, qrcode): no warnings policy
+# The render hot path at -O2 (the project default is -Oz): every UI frame is a full GfxRenderer redraw and it sits
+# on the input -> visible path. -O2 comes after -Oz in CCFLAGS (CXXCOM puts CCFLAGS last), so it wins.
+env_fast = env.Clone()
+env_fast['CCFLAGS'] = str(env_fast['CCFLAGS']) + ' -O2'
+FAST_DIRS = ('lib/GfxRenderer/', 'lib/EpdFont/', 'lib/Utf8/', 'freeink-sdk/libs/ui/FreeInkUI/',
+             'freeink-sdk/libs/font/FreeInkFont/')
+
+
+def obj(e, src):
+    rel = os.path.relpath(src, S) if src.startswith(S) else 'sifli_' + os.path.relpath(src, repo)
+    name = rel.replace('\\', '_').replace('/', '_').replace(':', '_')
+    return e.Object(target=os.path.join(objroot, os.path.splitext(name)[0] + '.o'), source=src)
+
+
+# The shared sources -> libbobo_app.a
+lst = [l.strip() for l in open(os.path.join(cwd, 'sources.txt'), encoding='utf-8-sig')
+       if l.strip() and not l.startswith('#')]
+# The shared sources are compiled as the pinned bobo-firmware commit has them (app/fwsrc.lock): no build-time patches.
+# A shared-code change is committed to bobo-firmware and the pin moves (tools/build-unified.ps1 -Bump).
+
+
+# SF-OTA (cloud OTA): BoBo Cloud reports the SiFli image number (tools/build-unified.ps1 -Version) as firmwareBuild - the
+# cloud offers a SiFli release only above it, and the update prompt compares it. Only BoBoCloud.cpp: the store keeps
+# BoBoVersion.h's build for its app compatibility filter. Cloud endpoints come only from the shared config header.
+app_objs = []
+for rel in lst + [os.path.relpath(os.path.join(gen, 'I18nStrings.cpp'), S)]:
+    src = os.path.normpath(os.path.join(S, rel))
+    fast = rel.replace('\\', '/').startswith(FAST_DIRS)
+    e = env_c if src.endswith('.c') else (env_fast if fast else env)
+    if rel == 'src/network/BoBoCloud.cpp':
+        e = e.Clone()
+        e.AppendUnique(CPPDEFINES=[('BOBO_FIRMWARE_BUILD', str(int(os.getenv('BOBO_TEST_VERSION') or '1')))])
+    app_objs += obj(e, src)
+# SF-INT: lib/opus = the snapshot's Xiph libopus 1.5.2 (fixed point: SILK encoder, SILK + CELT decoder), with its
+# library.json flags, for OpusCodec.cpp: capsule recordings and the XiaoZhi route (src/ai/XiaozhiBackend.cpp). Into
+# the archive: only what is reached links. CUSTOM_SUPPORT = shim/port/opus/custom_support.h (pseudo-stack in PSRAM).
+OPUS = os.path.join(S, 'lib', 'opus')
+env_opus = env_c.Clone()
+env_opus.AppendUnique(CPPDEFINES=['OPUS_BUILD', 'FIXED_POINT=1', 'DISABLE_FLOAT_API', 'NONTHREADSAFE_PSEUDOSTACK',
+                                  'HAVE_LRINT', 'HAVE_LRINTF', 'CUSTOM_SUPPORT'])
+env_opus.Prepend(CPPPATH=[os.path.join(repo, 'shim', 'port', 'opus')] +
+                 [os.path.join(OPUS, d) for d in ('celt', 'silk', os.path.join('silk', 'fixed'), 'src', 'include')])
+env_opus['CCFLAGS'] = str(env_opus['CCFLAGS']) + ' -Os'
+for _dp, _dn, _fn in os.walk(OPUS):
+    _dn.sort()
+    for _f in sorted(_fn):
+        if _f.endswith('.c'):
+            app_objs += obj(env_opus, os.path.join(_dp, _f))
+# STEP9 (apps): the light-app runtime + LuaAppActivity (into app_objs) and app/apps/*.cpp (apps_objs, linked).
+apps_objs = []
+exec(open(os.path.join(cwd, 'apps', 'apps_sifli.scons'), encoding='utf-8').read())
+# SF-GAPS: 传输 (LAN file transfer) and the other ported gaps (shared sources into app_objs, SiFli side = gaps_objs).
+exec(open(os.path.join(cwd, 'gaps', 'gaps_sifli.scons'), encoding='utf-8').read())
+# SF-MEDIA: console bobo_media (U6/U8/U10/MEM1's shared-code side is in bobo-firmware itself).
+exec(open(os.path.join(cwd, 'media', 'media_sifli.scons'), encoding='utf-8').read())
+# SF-NET: with the net, power and apps sources all linked the archive command passes Windows' 32 KiB command line
+# ("arm-none-eabi-ar: No such file or directory"): ar reads its arguments from a response file. GNU ar takes
+# backslashes in @files as escapes, so the paths go in with forward slashes.
+def _ar_arg(arg):
+    s = str(arg).replace('\\', '/')
+    return '"' + s + '"' if ' ' in s else s
+
+
+env_ar = env.Clone()
+env_ar['ARCOM'] = '${TEMPFILE("$AR $ARFLAGS $TARGET $SOURCES", "$ARCOMSTR")}'
+env_ar['TEMPFILEARGESCFUNC'] = _ar_arg
+env_ar['MAXLINELENGTH'] = 8000
+lib = env_ar.StaticLibrary(os.path.join(objroot, 'bobo_app'), app_objs)
+# SF-INT: the force-included prelude (-include in CXXFLAGS) is invisible to SCons' scanner: without this an edit to it
+# rebuilt nothing (v1205 first try: only the new sources saw the new defines).
+env.Depends(app_objs, prelude)
+
+# SiFli entry, HalDisplay, dev screens, shims: always linked.
+glue = [os.path.join(cwd, f) for f in sorted(os.listdir(cwd)) if f.endswith('.cpp')]
+glue += [os.path.join(repo, 'ui', f) for f in ('ink_target.cpp', 'language_screen.cpp', 'gfx_screen.cpp')]
+glue += [os.path.join(repo, 'shim', 'ui', f) for f in ('font_alloc_sifli.cpp', 'memory_manager_sifli.cpp')]
+glue += [os.path.join(repo, 'shim', 'port', 'hal_memory_sifli.cpp')]
+objs = []
+for g in glue:
+    objs += obj(env, g)
+# SF-INT: third_party/http_parser (ESP-IDF 6.1 components/http_parser = joyent/nodejs http_parser 2.7.0, MIT; the
+# S3/S31 firmware links the same parser from ESP-IDF) for BoBoCloud.cpp.
+objs += obj(env_c, os.path.join(repo, 'third_party', 'http_parser', 'http_parser.c'))
+objs += apps_objs  # STEP9
+objs += gaps_objs  # SF-GAPS
+objs += media_objs  # SF-MEDIA
+
+# SF-NET: the radio, sockets, TLS and SNTP behind Arduino's WiFi / WiFiClient / SecureNet / esp_sntp names
+# (app/net). They include the real mbedTLS headers, which shim/m6/mbedtls (CryptoPsa's SHA/AES declarations) would
+# shadow: the SDK's mbedTLS include directories go first. The certificate bundle is .incbin'd (tls_sifli.cpp).
+sdk = os.getenv('SIFLI_SDK')
+env_net = env.Clone()
+env_net.Prepend(CPPPATH=[os.path.join(sdk, 'external', 'mbedtls_228', 'mbedtls', 'include'),
+                         os.path.join(sdk, 'external', 'mbedtls_228', 'ports', 'inc')])
+env_net['CCFLAGS'] = str(env_net['CCFLAGS']) + ' -Wa,-I' + \
+    os.path.join(repo, 'third_party', 'esp-crt-bundle').replace('\\', '/')
+net_dir = os.path.join(cwd, 'net')
+for f in sorted(os.listdir(net_dir)):
+    if f.endswith('.cpp'):
+        objs += obj(env_net, os.path.join(net_dir, f))
+
+libs = ['bobo_app']
+stubs = os.path.join(cwd, 'gen', 'unported_stubs.S')
+if os.path.exists(stubs):
+    st = env.StaticLibrary(os.path.join(objroot, 'bobo_unported'), [obj(env, stubs)])
+    libs.append('bobo_unported')
+
+genv = GetCurrentEnv()
+genv.AppendUnique(LIBPATH=[objroot])
+genv.Append(LIBS=libs)
+Return('objs')

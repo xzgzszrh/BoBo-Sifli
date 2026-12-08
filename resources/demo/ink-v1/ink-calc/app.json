@@ -1,0 +1,18 @@
+{
+  "id": "ink-calc",
+  "name": "四则计算器",
+  "name_en": "Pocket Calculator",
+  "version": "1.0.0",
+  "api": 7,
+  "runtime": "lua",
+  "entry": "main.lua",
+  "category": "tools",
+  "developer": "BoBoOS",
+  "description": "选择数字和运算符进行四则运算，退出再开可继续。",
+  "features": [
+    "离线使用",
+    "按键与触摸",
+    "本地恢复进度"
+  ],
+  "changelog": "首个 API 7 开发版本。"
+}

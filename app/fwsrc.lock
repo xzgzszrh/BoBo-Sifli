@@ -1,0 +1,5 @@
+# Sources for the SiFli A/B build. The firmware commit's freeink-sdk gitlink must match the second pin.
+# tools/build-unified.ps1 exports both committed trees unchanged to the new work directory.
+# Change shared code in bobo-firmware first, then update this lock with -Bump.
+firmware 634031931bc996d86920719cadeff0024db85a94
+freeink-sdk 96e751c86e2b748de1554a898af38e19edcb888d

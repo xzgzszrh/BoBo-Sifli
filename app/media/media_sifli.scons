@@ -1,0 +1,19 @@
+# SF-MEDIA (exec'd by app/SConscript after apps/ and gaps/, before libbobo_app.a is made; it runs in that namespace:
+# env, obj, cwd ...). Media fixes U6 / U8 / U10. Their shared-code side is in
+# bobo-firmware itself (HuabaoActivity, SdCardFontSystem, OfficialMusicImage, VoiceAudio under BOBO_DISPLAY_INK4 /
+# BOBO_PLATFORM_SIFLI); this file builds the SiFli side only: app/media/*.cpp (console bobo_media) -> media_objs.
+
+media_objs = []
+_media_dir = os.path.join(cwd, 'media')
+_media_env = env
+# U8 follow-up (reader text weight, SiFli only): BOBO_SIFLI_READER_INK_STYLE=0|1|2 in the build's environment
+# overrides the 4 bpp reader faces' ink style (media_cmds_sifli.cpp; unset = 2, gamma 0.85; 0 = the shared default
+# as board-tested in v1608; 1 = FreeType stem darkening + gamma 1.0).
+_media_ink = (os.getenv('BOBO_SIFLI_READER_INK_STYLE') or '').strip()
+if _media_ink in ('0', '1', '2'):
+    _media_env = env.Clone()
+    _media_env.Append(CPPDEFINES=[('BOBO_SIFLI_READER_INK_STYLE', _media_ink)])
+    print('SF-MEDIA: reader ink style %s' % _media_ink)
+for _f in sorted(os.listdir(_media_dir)):
+    if _f.endswith('.cpp'):
+        media_objs += obj(_media_env, os.path.join(_media_dir, _f))

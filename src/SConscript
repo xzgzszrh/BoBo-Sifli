@@ -1,0 +1,46 @@
+import os
+from building import *
+
+cwd = GetCurrentDir()
+repo = os.path.abspath(os.path.join(cwd, '..'))
+sdk = os.getenv('SIFLI_SDK')
+platform = os.environ['SIFLI_PLATFORM']
+stb_dir = os.path.join(sdk, 'external', 'lvgl_v9', 'src', 'libs', 'tiny_ttf')
+
+def fwd(p):
+    return os.path.abspath(p).replace('\\', '/')
+
+# BoBo application code (C++20, see project/SConstruct for flags).
+# A/B test builds (project-ab, SF-M3): image version and the deliberately crashing variant,
+# from the environment. The public build driver supplies the image number and disables crash injection.
+ab_defs = ['BOBO_TEST_VERSION=' + str(int(os.getenv('BOBO_TEST_VERSION') or '1')),
+           'BOBO_TEST_CRASH=' + ('1' if os.getenv('BOBO_TEST_CRASH') == '1' else '0')]
+boot_inc = os.path.join(repo, 'bootloader', 'include')  # bobo_bootsel.h (otadata record)
+group = DefineGroup('BoBoApp', Glob('*.cpp') + Glob('ui/*.cpp') + ['shell_cmds.c', 'board_sd.c'], depend=[''],
+                    CPPPATH=[cwd, stb_dir, boot_inc], LOCAL_CPPDEFINES=['ENABLE_SERIAL_LOG', 'LOG_LEVEL=2'] + ab_defs)
+# The platform's ADC key service (SiFli-EPD-Platform src/boards/controls, Apache-2.0), used as is.
+controls = os.path.join(platform, 'src', 'boards', 'controls')
+group = group + DefineGroup('EpdControls', [os.path.join(controls, 'buttons.c')], depend=['USING_ADC_BUTTON'],
+                     CPPPATH=[controls])
+# stb_truetype from the SDK's LVGL tree (same rasterizer as LVGL TinyTTF and the
+# platform's ACPU reader font component). Third-party code: no warnings policy.
+group = group + DefineGroup('BoBoStb', ['stb_tt_impl.c'], depend=[''], LOCAL_CCFLAGS=' -w')
+# Fonts and the M2 test light apps via .incbin (src/embedded_assets.c).
+# SF-M5: the panel waveform under a name no SDK include directory has (see embedded_assets.c).
+import shutil
+wave_src = os.path.join(platform, 'src', 'boards', 'epd_e0470a03_57x', 'waveform', 'epd_waveform.bin')
+wave_dir = os.path.join(repo, 'project-ab', 'gen', 'assets')
+os.makedirs(wave_dir, exist_ok=True)
+wave_dst = os.path.join(wave_dir, 'bobo_e0470a03_57x_panel_waveform.bin')
+if not os.path.exists(wave_dst) or open(wave_dst, 'rb').read() != open(wave_src, 'rb').read():
+    shutil.copyfile(wave_src, wave_dst)
+asset_dirs = [
+    wave_dir,
+    os.path.join(repo, 'third_party', 'fonts', 'Montserrat'),
+    os.path.join(os.environ['BOBO_DEMO_DIR'], 'console'),
+    os.path.join(platform, 'src', 'boards', 'epd_e0470a03_57x', 'waveform'),  # A/B layout only
+]
+group = group + DefineGroup('BoBoAssets', ['embedded_assets.c'], depend=[''],
+                     LOCAL_CCFLAGS=''.join(' -Wa,-I' + fwd(d) for d in asset_dirs))
+
+Return('group')

@@ -1,0 +1,18 @@
+{
+  "id": "ink-sudoku",
+  "name": "口袋数独",
+  "name_en": "Pocket Sudoku",
+  "version": "1.0.0",
+  "api": 7,
+  "runtime": "lua",
+  "entry": "main.lua",
+  "category": "fun",
+  "developer": "BoBoOS",
+  "description": "在四行四列的迷你数独中，用 1 到 4 填满空格。",
+  "features": [
+    "离线使用",
+    "按键与触摸",
+    "本地恢复进度"
+  ],
+  "changelog": "首个 API 7 开发版本。"
+}

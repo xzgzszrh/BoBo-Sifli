@@ -1,0 +1,121 @@
+# SF-GAPS (exec'd by app/SConscript, like apps/apps_sifli.scons; runs in its namespace: env, env_c, obj, S, SNAP,
+# repo, cwd, app_objs): BoBo code that was a link stub on SiFli and now compiles, and what it needs.
+#
+#   libbobo_app.a  += the shared sources below (feature/port snapshot, unchanged) and the unchanged Arduino libraries
+#                     they are written against (third_party/): arduino-esp32 4.0.0 WebServer + core libb64, links2004
+#                     arduinoWebSockets 2.7.3 - the versions BoBo's 4.7" build links.
+#   gaps_objs      =  app/gaps/*.cpp: the SiFli side (NetworkClient/NetworkServer on lwIP, DNSServer, MD5/SHA-1
+#                     builders, localmdns, console). Linked as objects (console commands live in a linker section).
+# Headers: shim/gaps (on every app source's path, after the other shims: app/SConscript); the 传输 pages as headers
+# generated from the snapshot's src/network/html by tools/gen_web_html.py (= BoBo's scripts/build_html.py).
+import importlib.util as _gaps_ilu
+
+_gaps_tp = os.path.join(repo, 'third_party')
+_gaps_shim = os.path.join(repo, 'shim', 'gaps')
+
+# The 传输 pages: project-ab/gen/webhtml-<snapshot>/html/*.generated.h (regenerated when the html changes).
+_gaps_web = os.path.join(repo, 'project-ab', 'gen', 'webhtml-' + SNAP)
+_gaps_spec = _gaps_ilu.spec_from_file_location('bobo_gen_web_html', os.path.join(repo, 'tools', 'gen_web_html.py'))
+_gaps_gen = _gaps_ilu.module_from_spec(_gaps_spec)
+_gaps_spec.loader.exec_module(_gaps_gen)
+_gaps_gen.generate(S, _gaps_web)
+
+GAPS_SOURCES = [
+    # S1 传输: the LAN file-transfer server and its screen (WebDAV, the app-package upload page)
+    'src/network/CrossPointWebServer.cpp',
+    'src/network/CrossPointWebServerApps.cpp',
+    'src/network/CrossPointWebServerFiles.cpp',
+    'src/network/CrossPointWebServerSettings.cpp',
+    'src/network/WebDAVHandler.cpp',
+    'src/activities/network/CrossPointWebServerActivity.cpp',
+    'src/apps/AppImport.cpp',  # M7: 应用商店 > 导入 and the upload page's package list
+    # S2 设置 > 系统 > 关于
+    'src/activities/settings/AboutActivity.cpp',
+    # M1/M2 JPEG and PNG: EPUB pictures, cover thumbnails, comic pages (JPEGDEC / PNGdec below)
+    'lib/JpegToBmpConverter/JpegToBmpConverter.cpp',
+    'lib/Epub/Epub/converters/JpegToFramebufferConverter.cpp',
+    'lib/Epub/Epub/converters/PngToFramebufferConverter.cpp',
+    'lib/Comic/ComicDecodeJpeg.cpp',
+    'lib/Comic/ComicDecodePng.cpp',
+    # M5 KOReader sync (MD5Builder: shim/gaps)
+    'lib/KOReaderSync/KOReaderCredentialStore.cpp',
+    'lib/KOReaderSync/KOReaderDocumentId.cpp',
+    'lib/KOReaderSync/KOReaderSyncClient.cpp',
+    # M6 设置 > 字体 > 下载
+    'src/fonts/FontDownloadJob.cpp',
+    # M8 the official music app's picker
+    'src/apps/OfficialMusicPicker.cpp',
+    'src/apps/OfficialMusicImage.cpp',
+    # M4 微信读书's network side: its SecureClient transport (FREEINK_NET_WOLFSSL/MBEDTLS in app/SConscript), the
+    # content key, native read/progress, the compatibility sync
+    'lib/WeReadWebApi/src/WeReadHttpClient.cpp',
+    'lib/WeReadWebApi/src/WeReadCrypto.cpp',
+    'src/activities/weread/WeReadNativeRead.cpp',
+    'src/activities/weread/WeReadCompatibilitySync.cpp',
+]
+_gaps_jpeg = os.path.join(_gaps_tp, 'JPEGDEC', 'src')
+env_gaps = env.Clone()
+env_gaps.Prepend(CPPPATH=[_gaps_web])
+env_gaps.Append(CPPPATH=[_gaps_jpeg])
+for _rel in GAPS_SOURCES:
+    app_objs += obj(env_gaps, os.path.join(S, _rel))
+
+# arduino-esp32 4.0.0 WebServer (LGPL-2.1) + the core's libb64 (public domain), unchanged.
+_gaps_ws = os.path.join(_gaps_tp, 'arduino-esp32-webserver')
+env_ardlib = env.Clone()
+# The library's own directory (its sources include "Uri.h", "Middlewares.h" from subdirectories, as the Arduino
+# library build allows) and the core's libb64.
+env_ardlib.Append(CPPPATH=[_gaps_ws, os.path.join(_gaps_tp, 'arduino-esp32-libb64')])
+for _f in ('Parsing.cpp', 'detail/mimetable.cpp', 'middleware/MiddlewareChain.cpp', 'middleware/CorsMiddleware.cpp',
+           'middleware/LoggingMiddleware.cpp'):
+    app_objs += obj(env_ardlib, os.path.join(_gaps_ws, _f))
+env_amw = env_ardlib.Clone()  # emptyString for this one file (shim/gaps/arduino_empty_string_tu.h)
+env_amw['CXXFLAGS'] = str(env_amw['CXXFLAGS']) + ' -include ' + \
+    os.path.join(_gaps_shim, 'arduino_empty_string_tu.h').replace('\\', '/')
+_o = obj(env_amw, os.path.join(_gaps_ws, 'middleware', 'AuthenticationMiddleware.cpp'))
+env_amw.Depends(_o, os.path.join(_gaps_shim, 'arduino_empty_string_tu.h'))
+app_objs += _o
+env_wsrv = env_ardlib.Clone()  # WebServer.cpp: one declaration ahead of it (shim/gaps/webserver_sifli_tu.h)
+env_wsrv['CXXFLAGS'] = str(env_wsrv['CXXFLAGS']) + ' -include ' + \
+    os.path.join(_gaps_shim, 'webserver_sifli_tu.h').replace('\\', '/')
+_o = obj(env_wsrv, os.path.join(_gaps_ws, 'WebServer.cpp'))
+env_wsrv.Depends(_o, [os.path.join(_gaps_shim, 'webserver_sifli_tu.h'),  # SCons does not see -include files
+                      os.path.join(_gaps_shim, 'arduino_empty_string_tu.h')])
+app_objs += _o
+env_b64 = env_c.Clone()
+env_b64.Append(CPPPATH=[os.path.join(_gaps_tp, 'arduino-esp32-libb64', 'libb64')])
+for _f in ('cdecode.c', 'cencode.c'):
+    app_objs += obj(env_b64, os.path.join(_gaps_tp, 'arduino-esp32-libb64', 'libb64', _f))
+
+# links2004 arduinoWebSockets 2.7.3 (LGPL-2.1), unchanged: its ESP32 branch over NetworkClient/NetworkServer
+# (shim/gaps/websockets_sifli.h).
+env_wsock = env_ardlib.Clone()
+env_wsock['CXXFLAGS'] = str(env_wsock['CXXFLAGS']) + ' -include ' + \
+    os.path.join(_gaps_shim, 'websockets_sifli_tu.h').replace('\\', '/')
+for _f in ('WebSockets.cpp', 'WebSocketsServer.cpp'):
+    _o = obj(env_wsock, os.path.join(_gaps_tp, 'arduinoWebSockets', _f))
+    env_wsock.Depends(_o, [os.path.join(_gaps_shim, 'websockets_sifli_tu.h'),
+                           os.path.join(_gaps_shim, 'websockets_sifli.h')])
+    app_objs += _o
+
+# bitbank2 JPEGDEC at BoBo's pin 86282979 with BoBo's three scripts/jpegdec_patches applied (third_party/JPEGDEC,
+# jpeg.inl byte-identical to the ESP32 build's patched libdep; Apache-2.0). Generic C path, as on the 4.7" (RISC-V).
+app_objs += obj(env_gaps, os.path.join(_gaps_jpeg, 'JPEGDEC.cpp'))
+# PNGdec's sources and public header must come from the same 1.1.6 package.
+_gaps_png = os.path.join(os.environ['BOBO_PNGDEC'], 'src')
+env_png = env_gaps.Clone()
+env_png['CXXFLAGS'] = str(env_png['CXXFLAGS']) + ' -include ' + os.path.join(_gaps_shim, 'pgmspace.h').replace('\\', '/')
+_o = obj(env_png, os.path.join(_gaps_png, 'PNGdec.cpp'))
+env_png.Depends(_o, os.path.join(_gaps_shim, 'pgmspace.h'))
+app_objs += _o
+env_zlib = env_c.Clone()
+env_zlib.Append(CPPPATH=[_gaps_png])
+for _f in ('adler32.c', 'crc32.c', 'infback.c', 'inffast.c', 'inflate.c', 'inftrees.c', 'zutil.c'):
+    app_objs += obj(env_zlib, os.path.join(_gaps_png, _f))
+
+# The SiFli side, linked directly.
+gaps_objs = []
+_gaps_dir = os.path.join(cwd, 'gaps')
+for _f in sorted(os.listdir(_gaps_dir)):
+    if _f.endswith('.cpp'):
+        gaps_objs += obj(env_gaps, os.path.join(_gaps_dir, _f))

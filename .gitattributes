@@ -1,0 +1,26 @@
+# 换行符和二进制文件的约定（2026-11-24 新增）。
+#
+# * 文本文件按内容自动判断，入库时统一成 LF，检出时也是 LF（eol=lf）。这样各平台的工作区和仓库里的
+#   内容一致：第三方副本可以按 SF-GAPS-SOURCES.txt 里的 SHA-256 核对，补丁文件和链接脚本也不随平台变。
+# * PowerShell / 批处理脚本在检出时用 CRLF。写的是 text=auto：先按内容判断是不是文本；索引里已经含有 CR 的
+#   文件保持原样，不会被改写。要让那些文件也统一，需要单独做一次 `git add --renormalize .` 的提交。
+# * Shell 脚本必须保持 LF（CRLF 的 shebang 在 sh 下跑不起来）。
+# * 镜像、字体、图片、证书包按二进制处理：不做换行符转换，也不做文本差异比较。
+#
+# 这些规则只对之后新增或重新加入的文件生效。仓库里已有相当一部分文件（SDK 和第三方代码的副本）
+# 是以 CRLF 或混合换行入库的，本次没有重新规范化它们的内容。
+
+* text=auto eol=lf
+
+*.ps1 text=auto eol=crlf
+*.cmd text=auto eol=crlf
+*.bat text=auto eol=crlf
+
+*.sh text eol=lf
+
+*.bin binary
+*.ttf binary
+*.otf binary
+*.png binary
+*.pdf binary
+third_party/esp-crt-bundle/x509_crt_bundle binary

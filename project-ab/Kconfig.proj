@@ -1,0 +1,55 @@
+comment "------------ bobo-sifli project configuration ------------"
+
+config CUSTOM_MEM_MAP
+    bool
+    select custom_mem_map
+    default y
+
+# Panel selection, identical to SiFli-EPD-Platform project/Kconfig.proj (Apache-2.0).
+config BSP_LCDC_USING_EPD_8BIT
+    def_bool y
+
+config LCD_USING_EPD_E0470A03_V10_57
+    bool
+    default y
+    select BSP_LCDC_USING_EPD_8BIT
+    select BSP_LCDC_USING_DIRECT_EPD
+
+config EPD_WAVEFORM_USE_BIN
+    bool
+    default y
+
+config LCD_HOR_RES_MAX
+    int
+    default 684
+
+config LCD_VER_RES_MAX
+    int
+    default 1216
+
+config LCD_DPI
+    int
+    default 297
+
+config BOBO_TEST_PATTERN
+    bool "Draw the BoBo 16-level test pattern at boot"
+    default y
+
+config BOBO_AB_LAYOUT
+    bool "BoBo A/B flash layout (two 7.75 MiB slots, otadata, patched bootloader)"
+    default y
+
+# SF-NET: mbedTLS user configuration (hal/sifli/bobo_tls_config.h), same mechanism as the platform's
+# epd_tls_config.h (SiFli-EPD-Platform project/Kconfig.proj).
+config MBEDTLS_USER_CONFIG_FILE
+    string
+    depends on PKG_USING_MBEDTLS
+    default "bobo_tls_config.h"
+
+# SF-NET: the IP MTU the SDK's ethernet adapters (WLAN) use - SiFli-EPD-Platform project/Kconfig.proj's option (the
+# SDK reads RT_LWIP_ETH_MTU, ethernetif.h; the platform sets 1492 for the AIC8800, proj.conf).
+config RT_LWIP_ETH_MTU
+    int "IP MTU for SDK Ethernet adapters"
+    depends on RT_USING_LWIP
+    range 1280 1500
+    default 1500

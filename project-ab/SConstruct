@@ -1,0 +1,120 @@
+# bobo-sifli, BoBo A/B flash layout (SF-M3): same sources as project/, but
+#  - sf32lb57-epd-gyd7n6_hcpu/ptab.json = the A/B layout (tools/ab_ftab.py),
+#  - the second-stage bootloader is bobo-sifli/bootloader (SDK copy + A/B patch),
+#  - CONFIG_BOBO_AB_LAYOUT: waveform inside the image, bobo::ota, A/B console commands.
+# tools/build-unified.ps1 packages the partition table, bootloader and slot image in the build's out/ directory.
+import os
+import rtconfig
+
+SIFLI_SDK = os.getenv('SIFLI_SDK')
+if not SIFLI_SDK:
+    print("Activate the SiFli SDK first: . tools/sifli-env.ps1")
+    exit(1)
+from building import *
+
+PrepareEnv()
+if GetBoardName() != 'sf32lb57-epd-gyd7n6_hcpu':
+    raise ValueError('bobo-sifli supports only --board=sf32lb57-epd-gyd7n6_hcpu')
+
+# The patched bootloader instead of AddBootLoader() (SDK example/boot_loader/project/sf32lb57x/ram_v2).
+AddChildProj('bootloader', os.path.abspath(os.path.join(GetCurrentDir(), '..', 'bootloader', 'ram_v2')), False)
+
+SifliEnv()
+
+# BoBoOS C++ policy: C++20, no exceptions, no RTTI (matches the ESP32 builds' intent).
+rtconfig.CXXFLAGS += ' -std=gnu++20 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit'
+# SF-M4: the SDK flash init must keep BoBo's NOR block protection (hal/sifli/flash_wp.cpp).
+# (rtconfig.LFLAGS is a list for gcc: building.py sets it from CFLAGS.split()).
+_bobo_wrap = ['-Wl,--wrap=HAL_FLASH_CLR_PROTECT', '-Wl,--wrap=HAL_FLASH_PreInit',
+              '-Wl,--no-demangle',  # SF-M6: tools/m6_stubs.py reads mangled undefined references
+              '-Wl,--wrap=malloc', '-Wl,--wrap=calloc',  # SF-M6: large C blocks to PSRAM (app/heap_sifli.cpp)
+              # SF-NET: the board's boot-time Wi-Fi driver start (bsp_wifi.c) reports to app/net/wifi_sifli.cpp,
+              # which powers the module down again unless BoBo needs the radio; it and the module's SDIO probe wait for
+              # BoBo's home screen (the TF card is probed first).
+              '-Wl,--wrap=aic_wifi_demo_test', '-Wl,--wrap=mmcsd_change', '-Wl,--wrap=mmcsd_get_stat',
+              # SF-NET: local time follows TZ (newlib's rules) while the RTC keeps UTC (app/time_tz_sifli.cpp)
+              '-Wl,--wrap=localtime', '-Wl,--wrap=localtime_r',
+              # SF-USERFIX (U16): USB drive interrupt cost / spacing (hal/sifli/usb_drive_backend.cpp)
+              '-Wl,--wrap=USBD_IRQHandler']
+if isinstance(rtconfig.LFLAGS, list):
+    rtconfig.LFLAGS.extend(_bobo_wrap)
+else:
+    rtconfig.LFLAGS += ' ' + ' '.join(_bobo_wrap)
+
+TARGET = rtconfig.OUTPUT_DIR + rtconfig.TARGET_NAME + '.' + rtconfig.TARGET_EXT
+objs = PrepareBuilding(None)
+env = GetCurrentEnv()
+
+# SF-NET (step 8): the SDK integration of the AIC8800D40-N Wi-Fi, as SiFli-EPD-Platform 74d2daf's project/SConstruct
+# does it (Apache-2.0; same options, no SDK file changed):
+#   - lwIP's pools sit in PSRAM (link.lds .RW_PSRAM1, not zeroed at reset): memp_init() clears them (MEMP_MEM_INIT);
+#   - RT-WLAN's scan cache holds a full driver batch (64 APs);
+#   - the SDK's D40-N port gets its libc allocations in PSRAM (epd_wlan_alloc.h), its private include paths and
+#     defines stay its own, and its objects are built in the build directory (the SDK package carries .o files
+#     next to the sources, which SCons would otherwise take as the targets: "dependency cycle").
+#   Not taken over: the platform renames the vendor archive's co_list_* helpers because SiFli's Bluetooth stack
+#   exports the same names - bobo-sifli does not link Bluetooth.
+import building
+if GetDepend('RT_USING_LWIP'):
+    _lwip = [g for g in building.Projects if g['name'] == 'lwIP']
+    if len(_lwip) != 1:
+        raise ValueError('Expected exactly one SDK lwIP group')
+    _lwip[0]['LOCAL_CPPDEFINES'] = _lwip[0].get('LOCAL_CPPDEFINES', []) + ['MEMP_MEM_INIT=1']
+if GetDepend('AIC_WLAN_AIC8800D40N'):
+    env.Append(CPPDEFINES=['RT_WLAN_SCAN_CACHE_NUM=64'])
+    for group in building.Projects:
+        if group['name'] != 'aic8800_rtos':
+            continue
+        _alloc = os.path.abspath(os.path.join(GetCurrentDir(), '..', 'third_party', 'sifli-epd-platform', 'wlan',
+                                              'epd_wlan_alloc.h')).replace('\\', '/')
+        group['LOCAL_CCFLAGS'] = group.get('LOCAL_CCFLAGS', '') + ' -include "' + _alloc + '"'
+        _root = os.path.normcase(os.path.abspath(group['path'])) + os.sep
+        _private = [p for p in group.get('CPPPATH', []) if os.path.normcase(os.path.abspath(p)).startswith(_root)]
+        _shared = {str(v) for other in building.Projects if other is not group for v in other.get('CPPDEFINES', [])}
+        _pdefs = [v for v in group.get('CPPDEFINES', []) if str(v) not in _shared]
+        env.Replace(CPPPATH=[p for p in env.get('CPPPATH', []) if p not in _private],
+                    CPPDEFINES=[v for v in env.get('CPPDEFINES', []) if v not in _pdefs])
+        group['CPPPATH'] = [p for p in group.get('CPPPATH', []) if p not in _private]
+        group['CPPDEFINES'] = [v for v in group.get('CPPDEFINES', []) if v not in _pdefs]
+        group['LOCAL_CPPPATH'] = group.get('LOCAL_CPPPATH', []) + _private
+        group['LOCAL_CPPDEFINES'] = group.get('LOCAL_CPPDEFINES', []) + _pdefs
+        _variant = os.path.join(env.get('build_dir') or rtconfig.OUTPUT_DIR, 'official-d40n')
+        env.VariantDir(_variant, group['path'], duplicate=0)
+        _rebased = {s: env.File(os.path.join(_variant, os.path.relpath(s.abspath, group['path']))) for s in group['src']}
+
+        def _rebase(nodes):
+            return [_rebase(n) if isinstance(n, list) else _rebased.get(n, n) for n in nodes]
+
+        objs = _rebase(objs)
+        group['src'] = [_rebased[s] for s in group['src']]
+# SF-NET: BoBo never logs an SSID (STEP8-NET section 3 item 9); RT-WLAN's management code does, at info and warning
+# level ("wifi connect success ssid:%s", "not find ap! ssid:%s" - wlan_mgnt.c). wlan_mgnt.c is built at error level
+# (rtdbg.h keeps a predefined DBG_LEVEL); its two error lines with an SSID need one that is empty or longer than 32
+# bytes, which WiFiClass::begin refuses (app/net/wifi_sifli.cpp). Done here, not in a SConscript: PrepareBuilding runs
+# the project's SConscripts before the RT-Thread components, whose groups do not exist yet at that point.
+if GetDepend('RT_USING_WIFI'):
+    _quiet = []
+    _local = {}
+    for g in building.Projects:
+        if not isinstance(g.get('src'), list):
+            continue
+        for s in list(g['src']):
+            if os.path.basename(str(s)) == 'wlan_mgnt.c':
+                if any(k.startswith('LOCAL_') for k in g):
+                    g['src'].remove(s)
+                    _local = {k: v for k, v in g.items() if k.startswith('LOCAL_')}
+                _quiet.append(s)
+    if len(_quiet) != 1:
+        raise ValueError('Expected RT-WLAN wlan_mgnt.c exactly once in the SDK groups')
+    _local['LOCAL_CPPDEFINES'] = list(_local.get('LOCAL_CPPDEFINES', [])) + ['DBG_LEVEL=0']
+    DefineGroup('BoboWlanQuiet', _quiet, depend=['RT_USING_WIFI'], **_local)
+# SF-M6: BoBo itself (activity framework, Home, settings ...) from the feature/port snapshot + the SiFli entry.
+# Read after PrepareBuilding: app/SConscript clones the final environment (the RT-Thread kernel include paths
+# are appended at the end of PrepareBuilding).
+objs.extend(SConscript(os.path.join(GetCurrentDir(), '..', 'app', 'SConscript'), variant_dir='app', duplicate=0))
+
+DoBuilding(TARGET, objs)
+
+AddFTAB(SIFLI_SDK, rtconfig.CHIP, env)
+
+GenDownloadScript(env)

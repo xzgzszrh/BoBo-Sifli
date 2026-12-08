@@ -1,0 +1,113 @@
+[
+    {"version": "2"},
+    {
+        "mem": "flash2",
+        "base": "0x12000000",
+        "regions": [
+            {
+                "offset": "0x00020000",
+                "max_size": "0x00358000",
+                "tags": [
+                    "HCPU_FLASH_CODE"
+                ],
+                "name": "main:1",
+                "type": ["app_img", "app_exec"]
+            },
+            {
+                "offset": "0x00378000",
+                "max_size": "0x00666000",
+                "tags": [
+                    "BUILTIN_RESOURCE"
+                ],
+                "name": "main:2",
+                "type": ["app_img", "app_exec"]
+            },
+            {
+                "offset": "0x009DE000",
+                "max_size": "0x000DE000",
+                "name": "acpu",
+                "tags": ["DFU_ACPU_FLASH"],
+                "core": "acpu",
+                "type": ["app_img", "app_exec"]
+            },
+            {
+                "offset": "0x00ABC000",
+                "max_size": "0x00004000",
+                "name": "ble_store",
+                "tags": [
+                    "KVDB_BLE_REGION"
+                ]
+            },
+            {
+                "offset": "0x00AC0000",
+                "max_size": "0x00040000",
+                "name": "wave_table",
+                "tags": [
+                    "CUSTOM_EPD_WAVE_TABLE"
+                ]
+            },
+            {
+                "offset": "0x00B00000",
+                "max_size": "0x004C0000",
+                "name": "fs_root",
+                "tags": [
+                    "FS_REGION"
+                ]
+            },
+            {
+                "offset": "0x00FC0000",
+                "max_size": "0x00040000",
+                "name": "dfu",
+                "tags": ["DFU_LOADER"],
+                "type": ["app_img"]
+            }
+        ]
+    },
+    {
+        "mem": "psram1",
+        "base": "0x60000000",
+        "regions": [
+            {
+                "offset": "0x00000000",
+                "max_size": "0x00D80000",
+                "tags": [
+                    "PSRAM_DATA"
+                ]
+            },
+            {
+                "offset": "0x00D80000",
+                "max_size": "0x00280000",
+                "tags": [
+                    "ACPU_PSRAM"
+                ]
+            },
+            {
+                "offset": "0x00000000",
+                "max_size": "0x00040000",
+                "name": "dfu",
+                "tags": ["DFU_EXEC"],
+                "type": ["app_exec"]
+            }
+        ]
+    },
+    {
+        "mem": "hpsys_ram",
+        "base": "0x20000000",
+        "regions": [
+            {
+                "offset": "0x00000000",
+                "max_size": "0x0006F700",
+                "tags": [
+                    "HCPU_RAM_DATA"
+                ]
+            },
+            {
+                "offset": "0x0006F700",
+                "max_size": "0x00010000",
+                "tags": [
+                    "ACPU_RAM_DATA"
+                ]
+            }
+        ]
+    }
+]

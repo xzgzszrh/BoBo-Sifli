@@ -1,0 +1,37 @@
+# bobo-sifli M0: BoBoOS bring-up firmware for the SiFli EPD reference device.
+# Based on SiFli-SDK example/get-started/hello_world/rtt (Apache-2.0) and the
+# project layout of SiFli-EPD-Platform (Apache-2.0).
+import os
+import rtconfig
+
+SIFLI_SDK = os.getenv('SIFLI_SDK')
+if not SIFLI_SDK:
+    print("Activate the SiFli SDK first: . tools/sifli-env.ps1")
+    exit(1)
+from building import *
+
+PrepareEnv()
+if GetBoardName() != 'sf32lb57-epd-gyd7n6_hcpu':
+    raise ValueError('bobo-sifli M0 supports only --board=sf32lb57-epd-gyd7n6_hcpu')
+
+# Bootloader is built so the flash table and download script are complete.
+AddBootLoader(SIFLI_SDK, rtconfig.CHIP)
+
+SifliEnv()
+
+# BoBoOS C++ policy: C++20, no exceptions, no RTTI (matches the ESP32 builds' intent).
+rtconfig.CXXFLAGS += ' -std=gnu++20 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit'
+
+TARGET = rtconfig.OUTPUT_DIR + rtconfig.TARGET_NAME + '.' + rtconfig.TARGET_EXT
+objs = PrepareBuilding(None)
+env = GetCurrentEnv()
+
+DoBuilding(TARGET, objs)
+
+AddFTAB(SIFLI_SDK, rtconfig.CHIP, env)
+
+# NOTE: the panel waveform (wave_table, 0x12AC0000) and the user's LittleFS
+# (fs_root, 0x12B00000) are deliberately NOT added to the download list.
+# The device keeps the waveform flashed by the official firmware and the
+# user's internal filesystem must never be overwritten by a BoBo build.
+GenDownloadScript(env)

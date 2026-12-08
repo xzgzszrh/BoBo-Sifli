@@ -1,0 +1,9 @@
+from building import *
+
+cwd = GetCurrentDir()
+src = Glob('epd_e0470a03_57x/reference57/*.c') + \
+      ['epd_e0470a03_57x/epd_waveform_bin_reader_port.c'] + \
+      Glob('shim/*.c')
+group = DefineGroup('SiFliEpdPlatform', src, depend=['LCD_USING_EPD_E0470A03_V10_57'],
+                    CPPPATH=[cwd + '/epd_e0470a03_57x', cwd + '/shim'])
+Return('group')

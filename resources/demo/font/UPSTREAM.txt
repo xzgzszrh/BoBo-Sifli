@@ -1,0 +1,40 @@
+BoBo Serif SC / BoBo 宋体 - SIL Open Font License 1.1 (OFL.txt: LICENSE.txt of the upstream tag, verbatim)
+Copyright 2017-2024 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+
+A Modified Version of Source Han Serif SC 2.003 (思源宋体). The OFL reserves the
+name "Source", so every cut made here is named BoBo Serif SC (Chinese: BoBo 宋体,
+PostScript BoBoSerifSC-*); Adobe's copyright notice and the OFL text stay in
+each font's name table, and OFL.txt ships beside every copy.
+
+Upstream: https://github.com/adobe-fonts/source-han-serif, tag 2.003R
+  OTF/SimplifiedChinese/SourceHanSerifSC-Regular.otf
+    24543332 bytes, SHA-256 78aa7a328fd974df2d688c8a9fd74a33d8334dfa84ab24d9d11efb2ffc464117
+  OTF/SimplifiedChinese/SourceHanSerifSC-Bold.otf (downloadable Bold cuts)
+    25521732 bytes, SHA-256 706b8c0de2deff6cbc0c87e2cdedfd33a78b7ffd76cebb4549012f197ba611fe
+  LICENSE.txt, kept here as OFL.txt
+    4463 bytes, SHA-256 9ff5bb567e1b92c801fc1069e5fbf992ff8efccacb9db94e5959a5b3ba9bb903
+scripts/generate_system_fonts.py fetches these into the gitignored
+tools/cache/source-han-serif/ (or takes --source-dir), checks the hashes and
+builds every cut; the OTFs are not committed.
+
+BoBoSerifSC-Base.ttf is the firmware's system font, compiled into the
+application image (scripts/embed_base_font.py, lib/hal/HalBuiltinFont): all UI
+text and the reader's last fallback. Code points: Latin-1, General Punctuation,
+CJK Symbols and Punctuation, Halfwidth and Fullwidth Forms, every character of
+lib/I18n/translations/*.yaml and of the string literals in src/ (no hanzi beyond
+those; everything else falls back to the full font on the SD card, downloaded at
+first-boot setup). Cut from SemiBold. scripts/embed_base_font.py fails the build
+when a UI string uses a character this cut lacks. The bitmap numerals lib/EpdFont/builtinFonts/bobo_digits_*.h
+are rendered from it (scripts/generate_digit_fonts.py).
+
+Local changes (all cuts):
+- Subset to the code points above (downloadable cuts: GB2312, or every code
+  point of the source face); only the kern and liga layout features; the
+  vertical layout tables (vhea, vmtx, VORG) and BASE dropped.
+- CFF outlines converted to TrueType quadratic outlines (cu2qu, 1 font unit);
+  no hinting instructions; post table format 3.
+- hhea / OS/2 ascent and descent set to 912 / -252 (no line gap): the 1.164 em
+  line box of the former system face, with the ideographs centred as there.
+- Base cut only: digits 0-9 share one advance (tabular), each centred in it.
+- name table rewritten (family, full and PostScript names, unique ID, version,
+  manufacturer, description); copyright and licence records kept; vendor BOBO.

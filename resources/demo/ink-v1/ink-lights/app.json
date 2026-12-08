@@ -1,0 +1,18 @@
+{
+  "id": "ink-lights",
+  "name": "九格关灯",
+  "name_en": "Lights Out",
+  "version": "1.0.0",
+  "api": 7,
+  "runtime": "lua",
+  "entry": "main.lua",
+  "category": "fun",
+  "developer": "BoBoOS",
+  "description": "点亮或熄灭十字相邻的灯，试着清空整盘。",
+  "features": [
+    "离线使用",
+    "按键与触摸",
+    "本地恢复进度"
+  ],
+  "changelog": "首个 API 7 开发版本。"
+}

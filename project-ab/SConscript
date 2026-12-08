@@ -1,0 +1,30 @@
+import os
+from building import *
+
+cwd = GetCurrentDir()
+objs = []
+
+Import('SIFLI_SDK')
+objs.extend(SConscript(os.path.join(SIFLI_SDK, 'SConscript'), variant_dir="sifli_sdk", duplicate=0))
+
+# Panel driver copied from SiFli-EPD-Platform (Apache-2.0, see third_party/sifli-epd-platform/NOTICE.md)
+objs.extend(SConscript(cwd + '/../third_party/sifli-epd-platform/SConscript', variant_dir="sifli_epd", duplicate=0))
+
+# SF-NET: the platform's RT-WLAN adapter + radio power/fault components for the AIC8800 (copied unchanged except
+# the SDK path, third_party/sifli-epd-platform/NOTICE.md). After the SDK: it adds flags to the SDK's aic8800_rtos group.
+objs.extend(SConscript(cwd + '/../third_party/sifli-epd-platform/wlan/SConscript', variant_dir="sifli_wlan", duplicate=0))
+
+# bobo-hal (headers + RT-Thread backend)
+objs.extend(SConscript(cwd + '/../hal/SConscript', variant_dir="hal", duplicate=0))
+
+# Ported BoBo firmware files + the unchanged Lua VM / BoboLua core
+objs.extend(SConscript(cwd + '/../ported/SConscript', variant_dir="ported", duplicate=0))
+
+# BoBo application (SiFli glue: shell, fonts, assets)
+objs.extend(SConscript(cwd + '/../src/SConscript', variant_dir="src", duplicate=0))
+
+# SF-M4: BoBo's portable UI stack (FreeInkUI, I18n, Utf8, EpdFont/TtfEpdFont, FreeInkFont+FreeType)
+# by path from the pinned feature/26-hal snapshot + the SiFli DrawTarget and the spike screen.
+objs.extend(SConscript(cwd + '/../ui/SConscript', variant_dir="ui", duplicate=0))
+
+Return('objs')

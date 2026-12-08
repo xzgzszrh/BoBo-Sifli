@@ -1,0 +1,117 @@
+# STEP9 (port step 9, apps on SiFli). exec'd by app/SConscript in its own scope (env, env_c, obj, S, repo, objroot,
+# app_objs, apps_objs ...), right before libbobo_app.a is made.
+#
+#  1. BoBo's light-app runtime from the SAME feature/port snapshot as the rest of app/ (S), unchanged:
+#       lib/BoboLua: Lua 5.5.1 + the API 7 core - same source filter and flags as lib/BoboLua/library.json
+#                    (-DLUAI_MAXCCALLS=120; lua.c luac.c linit.c liolib.c loslib.c loadlib.c ldblib.c lcorolib.c out);
+#                    the VM at -O2 as in M2 (ported/SConscript before STEP9), the core at the project default;
+#       src/apps/lua/LuaGfxCanvas.cpp, src/activities/apps/LuaAppActivity.cpp (the light-app host, API 7)
+#     -> libbobo_app.a. LuaAppActivity's generated "unported" stub disappears (tools/m6_stubs.py only stubs what is
+#     still undefined). ported/SConscript no longer builds its own copy of the VM (M2's dev launcher links this one).
+#  2. app/apps/*.cpp: SiFli glue (multi_heap.h on rt_memheap, console bobo_apps, the test-app installer, appabi)
+#     -> apps_objs (linked as objects: console commands live in sections nothing references).
+#  3. The test apps: the verified v1983 installer bundle, packed into
+#     project-ab/gen/apps-step9/step9_apps.bin (.incbin in app/apps/apps_blob_sifli.cpp); `bobo_apps install` copies
+#     them to the TF card's side-load folder /apps/<id>/ (AppRegistry imports them on the next scan).
+
+APPS_DIR = os.path.join(cwd, 'apps')
+BOBOLUA = os.path.join(S, 'lib', 'BoboLua')
+LUA_SKIP = {'lua.c', 'luac.c', 'linit.c', 'liolib.c', 'loslib.c', 'loadlib.c', 'ldblib.c', 'lcorolib.c'}
+apps_inc = [os.path.join(repo, 'shim', 'apps'), os.path.join(BOBOLUA, 'include')]
+
+env_apps = env.Clone()
+env_apps.Prepend(CPPPATH=apps_inc)
+env_lua_core = env_apps.Clone()
+env_lua_core.Prepend(CPPPATH=[os.path.join(BOBOLUA, 'lua')])
+env_lua_core.AppendUnique(CPPDEFINES=['LUAI_MAXCCALLS=120'])
+env_lua_vm = env_c.Clone()
+env_lua_vm.Prepend(CPPPATH=[os.path.join(BOBOLUA, 'lua')])
+env_lua_vm.AppendUnique(CPPDEFINES=['LUAI_MAXCCALLS=120'])
+env_lua_vm['CCFLAGS'] = str(env_lua_vm['CCFLAGS']) + ' -O2'
+
+for f in sorted(os.listdir(os.path.join(BOBOLUA, 'lua'))):
+    if f.endswith('.c') and f not in LUA_SKIP:
+        app_objs += obj(env_lua_vm, os.path.join(BOBOLUA, 'lua', f))
+for f in ('LuaVm.cpp', 'LuaApi.cpp', 'LuaStore.cpp'):
+    app_objs += obj(env_lua_core, os.path.join(BOBOLUA, 'src', f))
+for rel in ('src/apps/lua/LuaGfxCanvas.cpp', 'src/activities/apps/LuaAppActivity.cpp'):
+    app_objs += obj(env_apps, os.path.join(S, rel))
+
+# --- the test apps blob -------------------------------------------------------------------------------------------
+# Format (little endian): "BAPP" u32 count, then per file: u16 len + id, u16 len + name, u32 size, data, pad to 4.
+apps_gen = os.path.join(repo, 'project-ab', 'gen', 'apps-step9')
+os.makedirs(apps_gen, exist_ok=True)
+blob_path = os.path.join(os.environ['BOBO_DEMO_DIR'], 'step9_apps.bin')
+
+# --- native ELF apps (bobo::appabi on RT-Thread dlmodule) -----------------------------------------------------------
+# Compile host and ABI headers from the same locked tree as the caller.
+import shutil as _sh
+STEP9 = S
+overlay = os.path.join(apps_gen, 'overlay')
+for rel in ('lib/bobo-hal/include/bobo/appabi.h', 'src/activities/apps/ElfAppActivity.h'):
+    src_h = os.path.join(STEP9, rel)
+    dst_h = os.path.join(overlay, rel.split('/include/', 1)[1] if '/include/' in rel else rel[len('src/'):])
+    os.makedirs(os.path.dirname(dst_h), exist_ok=True)
+    if not os.path.exists(dst_h) or open(dst_h, 'rb').read() != open(src_h, 'rb').read():
+        _sh.copyfile(src_h, dst_h)
+sdk_shim = os.path.join(repo, 'shim', 'apps-sdk')  # app_mem.h for the SDK's dlmodule (RT_MODULE_MEM_CUSTOM)
+GetCurrentEnv().AppendUnique(CPPPATH=[sdk_shim])
+env.Prepend(CPPPATH=[overlay])
+env_apps.Prepend(CPPPATH=[overlay])
+env_apps.AppendUnique(CPPPATH=[sdk_shim])
+env_step9 = env_apps.Clone()
+# step9/src first: "apps/ElfHost.h" / "apps/OfficialMusic.h" must be the snapshot's own (their relative
+# ../../app-sdk includes exist only there); it holds nothing but the files listed in its SNAPSHOT.txt.
+env_step9.Prepend(CPPPATH=[cloud_inc, os.path.join(STEP9, 'src')])
+env_step9.Append(CPPPATH=[os.path.join(S, 'src', 'apps'), os.path.join(S, 'src', 'activities', 'apps')])
+for rel in ('src/activities/apps/ElfAppActivity.cpp', 'src/apps/ElfHostApi.cpp', 'src/apps/ElfHostAudio.cpp',
+            'src/apps/ElfHostImage.cpp', 'src/apps/ElfHostSd.cpp', 'src/apps/OfficialMusicImage.cpp'):
+    name = 'step9_' + rel.replace('/', '_')
+    app_objs += env_step9.Object(target=os.path.join(objroot, os.path.splitext(name)[0] + '.o'),
+                                 source=os.path.join(STEP9, rel))
+
+# BoBo's host API in RT-Thread's RTMSymTab (what the platform's .sap apps resolve against), generated from the
+# export table: every SYM(name, level) entry of ElfHostApi.cpp kSymbols (= app-sdk/host_symbols.json, checked
+# below). Entries whose address is not the same-named function ({"malloc", &appMalloc} ...) stay with the
+# resolver (elf_find_sym_default): an RTMSymTab "malloc" would bypass BoBo's PSRAM-first allocator.
+import json as _json
+import re as _re
+_api = open(os.path.join(STEP9, 'src', 'apps', 'ElfHostApi.cpp'), encoding='utf-8').read()
+_tab = _api[_api.index('const Symbol kSymbols[]'):]
+_tab = _tab[:_tab.index('};')]
+_sym_names = _re.findall(r'SYM\((\w+),\s*\d+\)', _tab)
+_all_names = _sym_names + _re.findall(r'\{"(\w+)",', _tab)
+_json_names = [s['name'] for s in _json.load(open(os.path.join(STEP9, 'app-sdk', 'host_symbols.json'),
+                                                encoding='utf-8'))['symbols']]
+if sorted(_all_names) != sorted(_json_names):
+    raise Exception('STEP9: host_symbols.json and ElfHostApi.cpp kSymbols differ')
+rtm_c = os.path.join(apps_gen, 'rtm_host_symbols.c')
+_lines = ['/* Generated by app/apps/apps_sifli.scons from %s kSymbols (= app-sdk/host_symbols.json, %d names):' %
+          (os.path.basename(STEP9), len(_json_names)),
+          ' * BoBo\'s host API in RTMSymTab, one entry per SYM(name) export, RTM_EXPORT\'s layout with internal',
+          ' * linkage (the SDK\'s own RTM_EXPORT(memcpy) ... define the global __rtmsym_* names). The other %d' %
+          (len(_all_names) - len(_sym_names)),
+          ' * (malloc/calloc/realloc/free/abs: BoBo wrappers) are answered by the resolver, elf_find_sym_default.',
+          ' * No headers: each name is declared as an opaque object (only its address is taken), so libc names do not',
+          ' * clash with their prototypes. struct rt_module_symtab is rtm.h\'s (RT_USING_MODULE). */',
+          'struct rt_module_symtab { void *addr; const char *name; };',
+          '#define BOBO_RTM(sym) extern char sym[]; static const char bobo_rtmn_##sym[] = #sym; \\',
+          '  __attribute__((used, section("RTMSymTab"))) static const struct rt_module_symtab bobo_rtm_##sym = \\',
+          '      {(void *)sym, bobo_rtmn_##sym};']
+_lines += ['BOBO_RTM(%s)' % n for n in _sym_names]
+_text = '\n'.join(_lines) + '\n'
+if not os.path.exists(rtm_c) or open(rtm_c, encoding='utf-8').read() != _text:
+    open(rtm_c, 'w', encoding='utf-8', newline='\n').write(_text)
+env_rtm = env_c.Clone()
+env_rtm['CCFLAGS'] = str(env_rtm['CCFLAGS']) + ' -fno-builtin'
+apps_objs += env_rtm.Object(target=os.path.join(objroot, 'step9_rtm_host_symbols.o'), source=rtm_c)
+print('STEP9 appabi: %d RTMSymTab entries generated, %d host symbols' % (len(_sym_names), len(_json_names)))
+
+env_blob = env_apps.Clone()
+env_blob['CXXFLAGS'] = str(env_blob['CXXFLAGS']) + ' -Wa,-I' + os.path.dirname(blob_path).replace('\\', '/')
+for f in sorted(os.listdir(APPS_DIR)):
+    if f.endswith('.cpp'):
+        o = obj(env_blob if f == 'apps_blob_sifli.cpp' else env_apps, os.path.join(APPS_DIR, f))
+        if f == 'apps_blob_sifli.cpp':
+            env_blob.Depends(o, blob_path)
+        apps_objs += o

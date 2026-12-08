@@ -1,0 +1,19 @@
+import os
+from building import *
+
+cwd = GetCurrentDir()
+repo = os.path.abspath(os.path.join(cwd, '..'))
+snapshot = os.environ['BOBO_PINNED_SOURCE']
+hal_if = os.path.join(snapshot, 'lib', 'bobo-hal', 'include')
+# SF-PWR: include/bobo/power.h = feature/port 69731bd2 lib/bobo-hal/include/bobo/power.h byte for byte (blob
+# 54032424; the 9ee8c877 snapshot predates it - the snapshot's copy wins once it has one). The battery percentage
+# uses the SDK reference curves the platform links (src/boards/battery/SConscript: sf32lb52-nano_base).
+Import('SIFLI_SDK')
+VariantDir('sdk_battery_curve', os.path.join(SIFLI_SDK, 'customer', 'boards', 'sf32lb52-nano_base'), duplicate=0)
+group = DefineGroup('BoBoHal', Glob('sifli/*.cpp') + Glob('common/*.cpp') +
+                    [os.path.join('sdk_battery_curve', 'battery_table.c')], depend=[''],
+                    CPPPATH=[hal_if, cwd + '/include', cwd + '/sifli', os.path.join(repo, 'bootloader', 'include'),
+                             os.path.join(repo, 'shim', 'arduino'),  # SF-M6: String/Print/Stream (storage File)
+                             os.path.join(SIFLI_SDK, 'customer', 'boards', 'include')],  # SF-PWR: drv_io.h
+                    LOCAL_CPPDEFINES=['ENABLE_SERIAL_LOG', 'LOG_LEVEL=2'])
+Return('group')

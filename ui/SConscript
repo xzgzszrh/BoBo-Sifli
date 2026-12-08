@@ -1,0 +1,34 @@
+# SF-M4 part B / SF-M5 / SF-M6: BoBo's portable UI stack on the SF32LB57 (project-ab only).
+# SF-M6: every BoBo C++ source (FreeInkUI, FreeInkFont, I18n, EpdFont, GfxRenderer, the activities ...) and the
+# SiFli screens in this directory (ink_target / language_screen / gfx_screen) are built by app/SConscript with
+# one flag set; this file keeps the I18n table generation and FreeType (vendored C, its own flags).
+import os
+import subprocess
+import sys
+from building import *
+
+cwd = GetCurrentDir()
+repo = os.path.abspath(os.path.join(cwd, '..'))
+S = os.environ['BOBO_PINNED_SOURCE']
+SNAP = os.path.basename(S)
+FI = os.path.join(S, 'freeink-sdk', 'libs')
+FONT = os.path.join(FI, 'font', 'FreeInkFont')
+
+# I18n tables: BoBo's own generator (scripts/gen_i18n.py of the snapshot) into the build tree (app/SConscript
+# compiles I18nStrings.cpp).
+gen = os.path.join(repo, 'project-ab', 'gen', 'i18n-' + SNAP)
+if not os.path.exists(os.path.join(gen, 'I18nStrings.cpp')):
+    os.makedirs(gen, exist_ok=True)
+    subprocess.check_call([sys.executable, '-I', os.path.join(S, 'scripts', 'gen_i18n.py'),
+                           os.path.join(S, 'lib', 'I18n', 'translations'), gen], cwd=S)
+
+freetype = [os.path.join(FONT, 'src', 'freetype', 'ft_' + m + '.c') for m in (
+    'autofit', 'ftbase', 'ftbitmap', 'ftdebug', 'ftglyph', 'ftgzip', 'ftinit', 'ftmm', 'ftsystem', 'psnames',
+    'raster', 'sfnt', 'smooth', 'truetype')]
+inc = [os.path.join(repo, 'shim', 'ui'), os.path.join(FONT, 'include'), os.path.join(FONT, 'third_party', 'freetype', 'include'),
+       os.path.join(FONT, 'third_party', 'stb')]
+defs = ['BOARD_HAS_PSRAM=1', 'FREEINK_FONT_ENABLE_AUTOHINT=1', 'ENABLE_SERIAL_LOG', 'LOG_LEVEL=2']
+# FreeType (vendored third-party code, as FreeInkFont builds it): no warnings policy.
+group = DefineGroup('BoBoFreeType', freetype, depend=['BOBO_AB_LAYOUT'], LOCAL_CPPPATH=inc,
+                    LOCAL_CPPDEFINES=defs, LOCAL_CCFLAGS=' -w')
+Return('group')

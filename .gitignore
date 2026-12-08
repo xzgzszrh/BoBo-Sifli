@@ -1,0 +1,41 @@
+project/build_*/
+project/build.log
+project/.sconsign*.dblite
+project/rtconfig.h
+project/.config
+project/.config.old
+project/__pycache__/
+**/__pycache__/
+*.pyc
+project-ab/build_*/
+project-ab/build.log
+project-ab/.sconsign*.dblite
+project-ab/rtconfig.h
+project-ab/.config
+project-ab/.config.old
+project-ab/out/
+bootloader/ram_v2/build*/
+project-ab/gen/
+*.o
+app/gen/
+
+# Added 2026-11-24 for the public repository. The rules above are unchanged.
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.local.*
+# Editors and IDEs
+.vscode/
+.idea/
+*.swp
+*~
+# Python virtual environments (the build itself uses the SDK environment)
+.venv/
+venv/
+# Operating systems
+.DS_Store
+Thumbs.db
+# Leftovers of patch and merge tools
+*.orig
+*.rej

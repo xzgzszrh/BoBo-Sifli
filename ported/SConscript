@@ -1,0 +1,18 @@
+import os
+from building import *
+
+cwd = GetCurrentDir()
+repo = os.path.abspath(os.path.join(cwd, '..'))
+snapshot = os.environ['BOBO_PINNED_SOURCE']
+bobolua = os.path.join(snapshot, 'lib', 'BoboLua')
+
+# Ported BoBo firmware files (see ported/README.md): changed copies of
+# feature/26-appcore @ 19729489 sources, rewritten on bobo-hal.
+group = DefineGroup('BoBoPorted', Glob('apps/lua/*.cpp'), depend=[''],
+                    CPPPATH=[cwd, os.path.join(bobolua, 'include')],
+                    LOCAL_CPPPATH=[os.path.join(snapshot, 'src'),
+                                   os.path.join(snapshot, 'freeink-sdk', 'libs', 'assets', 'Icons', 'include')],
+                    LOCAL_CPPDEFINES=['ENABLE_SERIAL_LOG', 'LOG_LEVEL=2'])
+
+# The A/B application builds the Lua VM and core from this same tree in app/apps/.
+Return('group')

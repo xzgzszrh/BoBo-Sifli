@@ -1,0 +1,18 @@
+{
+  "id": "ink-dice",
+  "name": "掷骰子",
+  "name_en": "Pocket Dice",
+  "version": "1.0.0",
+  "api": 7,
+  "runtime": "lua",
+  "entry": "main.lua",
+  "category": "tools",
+  "developer": "BoBoOS",
+  "description": "选择多面骰和颗数，一次掷出并保留这次的结果。",
+  "features": [
+    "离线使用",
+    "按键与触摸",
+    "本地恢复进度"
+  ],
+  "changelog": "首个 API 7 开发版本。"
+}
